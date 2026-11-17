@@ -43,8 +43,28 @@ class NeupertAnalysisResult:
     sxr_peak_time: float
     evaporation_lead_time_sec: float  # Time difference between dI/dt peak and SXR peak
     is_impulsive_burst: bool
+    hxr_spectral_gamma: Optional[float] = None
     hxr_cross_correlation: Optional[float] = None
     hxr_lag_sec: Optional[float] = None
+
+
+def estimate_hxr_spectral_hardness(
+    counts_low_kev: float,
+    counts_high_kev: float,
+    e_low_kev: float = 25.0,
+    e_high_kev: float = 65.0,
+) -> float:
+    """
+    Estimates HEL1OS hard X-ray power-law spectral photon index gamma:
+        I(E) proportional to E^(-gamma)
+    Non-thermal electron beam reconnection yields hard spectra (gamma < 4.5);
+    purely thermal emission produces steep soft spectra (gamma > 5.5).
+    """
+    c1 = max(1.0, float(counts_low_kev))
+    c2 = max(0.5, float(counts_high_kev))
+    denom = math.log(max(1.01, e_high_kev / e_low_kev))
+    gamma = math.log(c1 / c2) / denom
+    return float(np.clip(gamma, 1.5, 9.0))
 
 
 def compute_neupert_derivative(
@@ -91,11 +111,9 @@ def compute_neupert_derivative(
     else:
         poly = polyorder
 
-    # Savitzky-Golay derivative (deriv=1, delta=cadence_sec)
     try:
         deriv = savgol_filter(flux, window_length=wl, polyorder=poly, deriv=1, delta=cadence_sec)
-    except Exception:
-        # Fallback to standard central difference
+    except ValueError:
         deriv = np.gradient(flux, cadence_sec)
 
     return deriv
