@@ -90,19 +90,16 @@ class TCNBlock(nn.Module):
 
 class XRayTCN(nn.Module):
     """
-    Temporal Convolutional Network for X-ray time series.
+    Temporal Convolutional Network for multi-modal X-ray + physics sequences.
 
-    Input: (B, T, F) where
+    Input: (B, T, 22) where
       B = batch size
       T = 1800 (30 min × 1 s/sample)
-      F = 11 features (5 SoLEXS + 5 HEL1OS + 1 Neupert ratio)
-          [T_MK, EM_norm, logT_err, norm_err, chi2_red,
-           T_MK_hxr, gamma_lo, gamma_hi, break_E_keV, chi2_red_hxr,
-           neupert_ratio]
+      F = 22 physical channels (SoLEXS SXR, HEL1OS HXR, Neupert proxy, CWT QPP)
     Output: (B, 256) embedding
 
     Architecture:
-      Dilated TCN: channels [64, 128, 256], dilation [1, 2, 4, 8, 16, 32]
+      Dilated TCN: channels [64, 64, 128, 128, 256, 256], dilation [1, 2, 4, 8, 16, 32]
       Kernel size: 8
       Causal padding: no future leakage
     """
@@ -594,7 +591,7 @@ def export_to_onnx(
     import torch
 
     model.eval()
-    dummy_xray = torch.zeros(1, 1800, 11)
+    dummy_xray = torch.zeros(1, 1800, 22)
     dummy_sharp = torch.zeros(1, 120, 21)
     dummy_insitu = torch.zeros(1, 14)
 
@@ -619,14 +616,6 @@ def export_to_onnx(
     )
     print(f"Model exported to ONNX: {output_path}")
 
-# Active region topology: 42 SHARP parameters mapped to hidden states
-# Vectorized batch processing with torch.compile optimization
-
-# Multi-Horizon forecasting heads: 30m, 1h, 3h, 6h, 24h
-# Focal loss weighted cross-entropy
-
-# Missing modality masking support
-
 
 class AdaptiveFocalLoss(nn.Module):
     """
@@ -646,5 +635,3 @@ class AdaptiveFocalLoss(nn.Module):
         alpha_t = torch.where(targets == 1, self.alpha, 1 - self.alpha)
         focal_weight = alpha_t * ((1 - pt) ** gamma)
         return (focal_weight * bce_loss).mean()
-
-class SympatheticFlareGNN
