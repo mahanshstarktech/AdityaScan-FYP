@@ -9,6 +9,7 @@ export interface HorizonForecast {
   mClassProb: number;
   xClassProb: number;
   riskLevel: 'nominal' | 'elevated' | 'critical';
+  dominantDriver?: string;
 }
 
 const DEFAULT_FORECASTS: HorizonForecast[] = [
@@ -90,11 +91,13 @@ const COLOR_MAP = {
 
 interface ProbabilityGaugesProps {
   forecasts?: HorizonForecast[];
+  modelLabel?: string;
   onSelectHorizon?: (horizon: HorizonForecast) => void;
 }
 
 export const ProbabilityGauges: React.FC<ProbabilityGaugesProps> = ({
   forecasts = DEFAULT_FORECASTS,
+  modelLabel = 'ONNX Ensemble + SpatialGNN Fusion',
   onSelectHorizon,
 }) => {
   const radius = 34;
@@ -109,7 +112,7 @@ export const ProbabilityGauges: React.FC<ProbabilityGaugesProps> = ({
             Multi-Horizon Flare Probability Gauges & Conformal Uncertainty (90% CI)
           </h3>
         </div>
-        <span className="text-[10px] text-slate-500 font-mono">Model: SpatialGNN + TCN Cross-Attention</span>
+        <span className="text-[10px] text-slate-500 font-mono">Model: {modelLabel}</span>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
@@ -182,6 +185,11 @@ export const ProbabilityGauges: React.FC<ProbabilityGaugesProps> = ({
                 <span>M: {f.mClassProb.toFixed(0)}%</span>
                 <span>X: {f.xClassProb.toFixed(1)}%</span>
               </div>
+              {f.dominantDriver && (
+                <div className="mt-1 text-[8px] font-mono text-cyan-400/90 truncate w-full text-center">
+                  Driver: {f.dominantDriver}
+                </div>
+              )}
             </div>
           );
         })}
