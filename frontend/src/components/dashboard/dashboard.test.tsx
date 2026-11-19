@@ -77,4 +77,21 @@ describe('Mission Control UI Sprint 2 Suite', () => {
     expect(ar1.sympatheticLinks).toContain(ar2.id);
     expect(ar2.sympatheticLinks).toContain(ar1.id);
   });
+
+  it('validates optional AI modality driver attribution metadata on forecast gauges', () => {
+    const driverForecast: HorizonForecast = {
+      horizon: '30m',
+      label: '30 Minutes',
+      probability: 86.4,
+      pLow: 80.1,
+      pHigh: 91.5,
+      mClassProb: 72.0,
+      xClassProb: 28.0,
+      riskLevel: 'critical',
+      dominantDriver: 'HEL1OS HXR + SHARP Shear',
+    };
+    expect(driverForecast.dominantDriver).toContain('HEL1OS');
+    expect(driverForecast.pLow).toBeLessThan(driverForecast.probability);
+    expect(driverForecast.pHigh).toBeGreaterThan(driverForecast.probability);
+  });
 });
