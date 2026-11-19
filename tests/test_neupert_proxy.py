@@ -13,6 +13,7 @@ from pipeline.physics.neupert_proxy import (
     compute_neupert_derivative,
     analyze_neupert_flare_profile,
     cross_correlate_neupert_hxr,
+    estimate_hxr_spectral_hardness,
 )
 
 
@@ -67,3 +68,12 @@ def test_cross_correlate_neupert_hxr():
     # High correlation (> 0.85) and near-zero lag (< 30s)
     assert corr > 0.80
     assert abs(lag) <= 30.0
+
+
+def test_hxr_spectral_hardness_index():
+    # Hard non-thermal burst: high CZT counts relative to CdTe -> gamma < 4.5
+    gamma_hard = estimate_hxr_spectral_hardness(counts_low_kev=500.0, counts_high_kev=120.0)
+    # Soft thermal spectrum: rapid falloff -> gamma > 4.5
+    gamma_soft = estimate_hxr_spectral_hardness(counts_low_kev=1000.0, counts_high_kev=5.0)
+    assert gamma_hard < 4.5
+    assert gamma_soft > 4.5
