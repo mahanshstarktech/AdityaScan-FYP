@@ -47,21 +47,20 @@ class ChronologicalSplitter:
         """Partition chronological timestamps with buffer isolation."""
         sorted_order = np.argsort(timestamps.values)
         sorted_times = timestamps.iloc[sorted_order].reset_index(drop=True)
+        # Convert to UTC epoch nanoseconds once for O(log N) boundary search
+        sorted_ns = sorted_times.astype("int64").values
+        quarantine_ns = int(self.quarantine_buffer_hours * 3600 * 1e9)
         n = len(sorted_times)
 
         train_cutoff_idx = int(n * self.train_ratio)
         val_cutoff_idx = int(n * (self.train_ratio + self.val_ratio))
 
-        train_end_time = sorted_times.iloc[train_cutoff_idx]
-        val_start_time = train_end_time + pd.Timedelta(hours=self.quarantine_buffer_hours)
-
-        val_start_idx = np.searchsorted(sorted_times, val_start_time)
+        val_start_ns = sorted_ns[train_cutoff_idx] + quarantine_ns
+        val_start_idx = int(np.searchsorted(sorted_ns, val_start_ns))
         val_start_idx = max(train_cutoff_idx + 1, min(val_start_idx, val_cutoff_idx - 1))
 
-        val_end_time = sorted_times.iloc[val_cutoff_idx]
-        test_start_time = val_end_time + pd.Timedelta(hours=self.quarantine_buffer_hours)
-
-        test_start_idx = np.searchsorted(sorted_times, test_start_time)
+        test_start_ns = sorted_ns[val_cutoff_idx] + quarantine_ns
+        test_start_idx = int(np.searchsorted(sorted_ns, test_start_ns))
         test_start_idx = max(val_cutoff_idx + 1, min(test_start_idx, n - 1))
 
         train_idx = sorted_order[:train_cutoff_idx]
@@ -91,5 +90,16 @@ class ChronologicalSplitter:
             flare_distribution=distributions
         )
 
-# Vectorized binary search timestamp slicing
-        # Chronological split completed:
+    def split_with_calibration(
+        self, timestamps: pd.Series, cal_fraction_of_val: float = 0.50
+    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """
+        Splits sorted data into Train, Validation (temperature fitting),
+        Calibration (split conformal quantile fitting), and Test indices.
+        """
+        res = self.split(timestamps)
+        n_val = len(res.val_indices)
+        split_pt = max(1, int(n_val * (1.0 - cal_fraction_of_val)))
+        val_fit_idx = res.val_indices[:split_pt]
+        cal_holdout_idx = res.val_indices[split_pt:]
+        return res.train_indices, val_fit_idx, cal_holdout_idx, res.test_indices
