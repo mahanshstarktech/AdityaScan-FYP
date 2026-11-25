@@ -10,6 +10,7 @@ export interface ActiveRegionDrawerProps {
   pilLengthMm: number;
   mcIntoshClass?: string;
   shearAnglePct?: number;
+  gnnCouplingCoeff?: number;
   sympatheticLinks?: string[];
 }
 
@@ -22,6 +23,7 @@ export const ActiveRegionDrawer: React.FC<ActiveRegionDrawerProps> = ({
   pilLengthMm,
   mcIntoshClass = 'Fkc',
   shearAnglePct = 84.6,
+  gnnCouplingCoeff = 0.88,
   sympatheticLinks = ['AR13668', 'AR13663'],
 }) => {
   React.useEffect(() => {
@@ -73,7 +75,10 @@ export const ActiveRegionDrawer: React.FC<ActiveRegionDrawerProps> = ({
         </div>
 
         <div className="rounded-lg border border-slate-800/80 bg-slate-900/50 p-4">
-          <span className="text-xs text-slate-400">Sympathetic Arcade Links</span>
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-slate-400">Sympathetic Arcade GNN Links</span>
+            <span className="text-[10px] font-mono text-cyan-400">w_ij={gnnCouplingCoeff.toFixed(2)}</span>
+          </div>
           <div className="flex gap-2 mt-2">
             {sympatheticLinks.map((ar) => (
               <span key={ar} className="rounded bg-slate-800 px-2 py-0.5 text-[11px] font-mono text-cyan-300 border border-slate-700">
