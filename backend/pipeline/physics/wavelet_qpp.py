@@ -191,9 +191,10 @@ def extract_qpp_features(
     dt = float(np.median(np.diff(times_sec))) if len(times_sec) > 1 else 1.0
     red_noise = (1.0 - r1 ** 2) / (1.0 + r1 ** 2 - 2.0 * r1 * np.cos(2.0 * np.pi * fourier_freqs * dt))
 
-    # Chi-square 95% threshold (dof ≈ 2 for complex Morlet)
-    # chi2.ppf(0.95, df=2) / 2 ≈ 5.991 / 2 ≈ 2.996
-    significance_thresh = red_noise * 2.996
+    # Chi-square significance threshold scaling by confidence_level (dof=2 for complex Morlet)
+    alpha_sig = max(1e-4, min(0.5, 1.0 - confidence_level))
+    chi2_factor = -math.log(alpha_sig)  # exact chi2(df=2).ppf(1-alpha)/2
+    significance_thresh = red_noise * chi2_factor
 
     # Dominant peak period
     peak_idx = int(np.argmax(global_ws))
@@ -209,8 +210,9 @@ def extract_qpp_features(
     delta_f = float(np.max(f_band) - np.min(f_band)) if len(f_band) > 1 else (1.0 / dom_period * 0.2)
     q_factor = float((1.0 / dom_period) / max(1e-6, delta_f))
 
-    # Integrated spectral energy across target 10-300s band
-    total_energy = float(np.sum(masked_scalogram))
+    # Integrated spectral energy normalized by valid COI pixels
+    valid_pixel_count = max(1, int(np.sum(coi_mask)))
+    total_energy = float(np.sum(masked_scalogram)) / valid_pixel_count * n_times
 
     return QPPFeatureResult(
         dominant_period_sec=dom_period,

@@ -55,3 +55,7 @@ def test_extract_qpp_features_significance():
     assert res.is_statistically_significant is True
     assert res.quality_factor > 1.0
     assert res.spectral_energy_bandpass > 0.0
+
+    # Strict 99% confidence test should also clear cleanly for high-SNR sinusoid
+    res_99 = extract_qpp_features(t, signal, min_period_sec=20.0, max_period_sec=250.0, confidence_level=0.99)
+    assert res_99.is_statistically_significant is True
