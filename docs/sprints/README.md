@@ -63,6 +63,10 @@ In high-reliability space and software engineering teams, tasks and user stories
 * [Week 13 (Nov 02 – Nov 06, 2026)](./week-13_2026-11-02.md): Coronal Arcade GNN Adjacency Graph Builder, Composite Focal-Brier Multi-Horizon Loss, ASPEX-SWIS Solar Wind Ingestion (Plasma Beta & Alfven Speed), and Coronal Arcade Matrix UI (`PR #28, #29, #30`).
 * [Week 14 (Nov 09 – Nov 13, 2026)](./week-14_2026-11-09.md): Multi-Horizon Split Conformal Calibration (90% CI), Production ONNX Exporter, Asynchronous Inference Worker Daemon, Solar Cycle 25 Benchmark Scorecard, Autonomous Telemetry QC Filter, and NavIC/GSAT Radiation Hazard Matrix UI (`PR #31, #32, #33`).
 * [Week 15 (Nov 16 – Nov 20, 2026)](./week-15_2026-11-16.md): Unified 28-Feature Physics-Informed Extractor, Solar Cycle 25 Flare Dataset Generator & 4-Way Calibration Splitter, Non-Thermal HXR Spectral Hardness Index, and Gauge Attribution UI (`PR #34, #35, #36`).
+* [Week 16 (Nov 23 – Nov 27, 2026 - Concluding Sprint 3)](./week-16_2026-11-23.md): Multi-Horizon Neural Fusion Trainer (AdamW + Cosine Annealing), Pure-Python ONNX Opset 17 Graph Serializer, Chi-Square QPP Scaling, and Pipeline Telemetry (`PR #37, #38, #39`).
+
+### Sprint 4: ONNX Runtime Engine, In-Situ Plasma Vector Calibration & Sub-Second Streaming (30-11-2026 to 31-12-2026)
+* **User Stories:** `US-ML-04`, `US-PHY-04`, `US-FS-04`
 
 
 ---
