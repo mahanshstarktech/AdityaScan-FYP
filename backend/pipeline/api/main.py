@@ -1229,12 +1229,22 @@ async def get_pipeline_status():
             },
             "cross_modal_attention": {
                 "name": "Cross-Modal Attention",
-                "description": "4-head attention fusion · 704-dim concat → 256-dim",
+                "description": "4-head attention fusion · 704-dim concat -> 256-dim",
                 "status": "ACTIVE" if (state.solexs_available or state.hel1os_available) else "IDLE",
                 "embedding_dim": 256,
                 "confidence": round(fusion_conf, 3),
                 "data_source": "All branches",
                 "cadence_s": 1,
+                "is_primary": False,
+            },
+            "coronal_gnn": {
+                "name": "Sympathetic Coronal GNN",
+                "description": "Spherical arcade topology & Morlet QPP coupling",
+                "status": "ACTIVE",
+                "embedding_dim": 128,
+                "confidence": round(max(0.55, fusion_conf), 3),
+                "data_source": "AR SHARP + CWT QPP",
+                "cadence_s": 720,
                 "is_primary": False,
             },
             "calibration": {
