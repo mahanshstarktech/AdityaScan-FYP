@@ -1,0 +1,90 @@
+{
+  "model_name": "AdityaScan-MultiModal-Fusion-V4",
+  "version": "4.2.0-onnx-prod",
+  "opset_version": 17,
+  "n_features": 28,
+  "hidden_dims": [
+    64,
+    32
+  ],
+  "temperature_scaling": 0.6544,
+  "conformal_margins": {
+    "5m": 0.0008,
+    "10m": 0.0017,
+    "15m": 0.0041,
+    "30m": 0.0801,
+    "60m": 0.26,
+    "nowcast": 0.0008
+  },
+  "conformal_test_coverages": {
+    "5m": 0.9229,
+    "10m": 0.8998,
+    "15m": 0.9379,
+    "30m": 0.8449,
+    "60m": 0.9096
+  },
+  "test_metrics_by_horizon": {
+    "5m": {
+      "tss": 0.9945,
+      "hss": 0.936,
+      "auc": 0.9995,
+      "pod": 1.0,
+      "far": 0.1154,
+      "brier": 0.0043,
+      "optimal_threshold": 0.13
+    },
+    "10m": {
+      "tss": 0.9916,
+      "hss": 0.9162,
+      "auc": 0.9994,
+      "pod": 1.0,
+      "far": 0.1475,
+      "brier": 0.0041,
+      "optimal_threshold": 0.22
+    },
+    "15m": {
+      "tss": 0.9841,
+      "hss": 0.8643,
+      "auc": 0.9997,
+      "pod": 1.0,
+      "far": 0.2267,
+      "brier": 0.0043,
+      "optimal_threshold": 0.04
+    },
+    "30m": {
+      "tss": 0.9924,
+      "hss": 0.9462,
+      "auc": 0.9997,
+      "pod": 1.0,
+      "far": 0.0952,
+      "brier": 0.009,
+      "optimal_threshold": 0.42
+    },
+    "60m": {
+      "tss": 0.7371,
+      "hss": 0.8184,
+      "auc": 0.8826,
+      "pod": 0.7411,
+      "far": 0.046,
+      "brier": 0.0413,
+      "optimal_threshold": 0.57
+    }
+  },
+  "cpu_ort_latency_ms": 0.026,
+  "onnx_bytes": 35204,
+  "input_modalities": [
+    "SoLEXS_SXR",
+    "HEL1OS_HXR",
+    "MAG_L2",
+    "ASPEX_SWIS",
+    "SDO_SHARP",
+    "GOES_XRS"
+  ],
+  "target_horizons": [
+    "5m",
+    "10m",
+    "15m",
+    "30m",
+    "60m"
+  ]
+}

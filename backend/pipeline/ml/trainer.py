@@ -146,8 +146,9 @@ class AdityaScanNeuralTrainer:
         batch_size: int = 256,
     ) -> TrainingSummary:
         self.feat_mean = np.mean(X_train, axis=0).astype(np.float32)
-        self.feat_std = np.maximum(1e-4, np.std(X_train, axis=0)).astype(np.float32)
-        X_tr_norm = (X_train.astype(np.float32) - self.feat_mean) / self.feat_std
+        # Enforce minimum std floor of 0.25 so extreme solar storm spikes remain numerically well-conditioned
+        self.feat_std = np.maximum(0.25, np.std(X_train, axis=0)).astype(np.float32)
+        X_tr_norm = np.clip((X_train.astype(np.float32) - self.feat_mean) / self.feat_std, -6.0, 6.0)
 
         Y_tr_h = np.stack([y_train_horizons[k] for k in HORIZON_KEYS], axis=1).astype(np.float32)
         Y_tr_c = np.eye(5, dtype=np.float32)[y_train_goes]
@@ -198,7 +199,7 @@ class AdityaScanNeuralTrainer:
 
                 # Exact gradient of Weighted Binary Focal + Brier w.r.t logits_h
                 pt_safe = np.clip(pt, 1e-6, 1.0 - 1e-6)
-                focal_chain = (ph - yh) + (1.0 - 2.0 * yh) * self.focal_gamma * pt_safe * np.log(pt_safe)
+                focal_chain = (ph - yh) + (2.0 * yh - 1.0) * self.focal_gamma * pt_safe * np.log(pt_safe)
                 d_lh = (
                     alpha_w * focal_mod * focal_chain
                     + self.brier_weight * 2.0 * (ph - yh) * ph * (1.0 - ph)
