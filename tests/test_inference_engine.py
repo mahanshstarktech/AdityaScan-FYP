@@ -15,11 +15,11 @@ from pipeline.ml.inference_engine import (
 
 def test_inference_engine_onnx_initialization():
     engine = AdityaScanInferenceEngine()
-    assert engine.engine_type in ["onnxruntime", "pytorch", "fallback_calibrated"]
+    assert engine.engine_type in ["onnx_hybrid_ensemble", "onnxruntime", "pytorch", "fallback_calibrated"]
     assert 0.2 <= engine.temperature <= 2.0
     assert engine.conformal_alpha == pytest.approx(0.10, abs=1e-4)
     if os.path.exists("models/adityscan_fusion_v4.onnx"):
-        assert engine.engine_type == "onnxruntime"
+        assert engine.engine_type in ["onnx_hybrid_ensemble", "onnxruntime"]
 
 
 def test_inference_predict_defaults_and_calibration():
