@@ -67,7 +67,8 @@ class InferenceResult:
     multi_horizon_forecast: Dict[str, ForecastPrediction]
     active_modalities: List[str]
     latency_ms: float
-    engine_type: str  # "onnxruntime" | "pytorch" | "fallback_calibrated"
+    engine_type: str  # "onnx_hybrid_ensemble" | "onnxruntime" | "pytorch" | "fallback_calibrated"
+    epistemic_std: float = 0.0
     feature_attributions: Dict[str, float] = field(default_factory=dict)
 
 
@@ -88,6 +89,7 @@ class AdityaScanInferenceEngine:
         self.device = device if device else ("cuda" if (HAS_TORCH and torch.cuda.is_available()) else "cpu")
         self.model_path = Path(model_path) if model_path else (DEFAULT_ONNX_PATH if DEFAULT_ONNX_PATH.exists() else None)
         self.ort_session = None
+        self.ensemble = None
         self.model = None
         self.engine_type = "fallback_calibrated"
         self.temperature = max(1e-4, float(temperature)) if temperature is not None else TEMPERATURE_DEFAULT
@@ -107,9 +109,11 @@ class AdityaScanInferenceEngine:
         if not self.model_path or not self.model_path.exists():
             return
 
-        # Prioritize ONNX Runtime if .onnx model is provided
+        # Prioritize ONNX Runtime + Hybrid GBM Ensemble if artifacts exist
         if HAS_ORT and self.model_path.suffix.lower() == ".onnx":
             try:
+                from pipeline.ml.aditya_ensemble import AdityaScanHybridEnsemble, DEFAULT_GBM_PATH
+
                 sess_opts = ort.SessionOptions()
                 sess_opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
                 self.ort_session = ort.InferenceSession(
@@ -117,7 +121,11 @@ class AdityaScanInferenceEngine:
                     sess_options=sess_opts,
                     providers=["CPUExecutionProvider"],
                 )
-                self.engine_type = "onnxruntime"
+                if DEFAULT_GBM_PATH.exists():
+                    self.ensemble = AdityaScanHybridEnsemble(onnx_path=self.model_path, gbm_path=DEFAULT_GBM_PATH)
+                    self.engine_type = "onnx_hybrid_ensemble"
+                else:
+                    self.engine_type = "onnxruntime"
 
                 # Load companion calibration metadata if present
                 meta_path = self.model_path.with_suffix(".json")
@@ -158,11 +166,19 @@ class AdityaScanInferenceEngine:
         feature_vec: np.ndarray,
         active_modalities: Optional[List[str]] = None,
     ) -> InferenceResult:
-        """Executes direct ONNX inference on a pre-extracted [28,] feature vector."""
+        """Executes calibrated Hybrid Ensemble (or ONNX Runtime) inference on a [28,] feature vector."""
         t_start = time.perf_counter()
         x_in = np.asarray(feature_vec, dtype=np.float32).reshape(1, N_MULTIMODAL_FEATURES)
+        epistemic_std = 0.02
+        attributions: Dict[str, float] = {}
 
-        if self.ort_session is not None:
+        if self.ensemble is not None:
+            ens_out = self.ensemble.predict(x_in[0], compute_xai=True)
+            h_arr = ens_out.horizon_probs
+            c_arr = ens_out.goes_probs / max(1e-8, float(np.sum(ens_out.goes_probs)))
+            epistemic_std = ens_out.epistemic_std
+            attributions = ens_out.attributions
+        elif self.ort_session is not None:
             horizon_probs, goes_probs = self.ort_session.run(
                 ["horizon_probs", "goes_probs"],
                 {"features": x_in},
@@ -190,8 +206,10 @@ class AdityaScanInferenceEngine:
             e_c = np.exp(c_logits - np.max(c_logits))
             c_arr = e_c / np.sum(e_c)
 
+        # Widen conformal margin proportionally when epistemic model disagreement is high
+        epistemic_pad = 0.5 * epistemic_std
         nowcast_prob = float(h_arr[0])
-        nowcast_margin = self._conformal_margins.get("nowcast", 0.065)
+        nowcast_margin = self._conformal_margins.get("nowcast", 0.065) + epistemic_pad
         nowcast_ci = (
             max(0.0, nowcast_prob - nowcast_margin),
             min(1.0, nowcast_prob + nowcast_margin),
@@ -202,7 +220,7 @@ class AdityaScanInferenceEngine:
 
         for idx, h in enumerate(FORECAST_HORIZONS):
             prob = float(h_arr[idx])
-            margin = self._conformal_margins.get(h, 0.15)
+            margin = min(0.48, self._conformal_margins.get(h, 0.15) + epistemic_pad)
             ci = (max(0.0, prob - margin), min(1.0, prob + margin))
             if prob < 0.25:
                 risk = "quiet"
@@ -220,15 +238,15 @@ class AdityaScanInferenceEngine:
                 risk_level=risk,
             )
 
-        # Lightweight deterministic feature importance ranking based on physical deviations
-        attributions = {
-            "sxr_thermal_flux": round(float(np.clip((x_in[0, 0] + 7.5) / 3.5, 0.0, 1.0)), 3),
-            "hxr_neupert_burst": round(float(np.clip(x_in[0, 11] / 4.0 + 0.3 * x_in[0, 12], 0.0, 1.0)), 3),
-            "qpp_wavelet_power": round(float(np.clip(x_in[0, 14] / 4.0 + 0.3 * x_in[0, 16], 0.0, 1.0)), 3),
-            "sharp_magnetic_shear": round(float(np.clip(x_in[0, 24], 0.0, 1.0)), 3),
-            "coronal_arcade_gnn": round(float(np.clip(x_in[0, 25], 0.0, 1.0)), 3),
-            "mhd_solar_wind_bz": round(float(np.clip(-x_in[0, 18] / 2.5, 0.0, 1.0)), 3),
-        }
+        if not attributions:
+            attributions = {
+                "sxr_thermal_flux": round(float(np.clip((x_in[0, 0] + 7.5) / 3.5, 0.0, 1.0)), 3),
+                "hxr_neupert_burst": round(float(np.clip(x_in[0, 11] / 4.0 + 0.3 * x_in[0, 12], 0.0, 1.0)), 3),
+                "qpp_wavelet_power": round(float(np.clip(x_in[0, 14] / 4.0 + 0.3 * x_in[0, 16], 0.0, 1.0)), 3),
+                "sharp_magnetic_shear": round(float(np.clip(x_in[0, 24], 0.0, 1.0)), 3),
+                "coronal_arcade_gnn": round(float(np.clip(x_in[0, 25], 0.0, 1.0)), 3),
+                "mhd_solar_wind_bz": round(float(np.clip(-x_in[0, 18] / 2.5, 0.0, 1.0)), 3),
+            }
 
         latency_ms = (time.perf_counter() - t_start) * 1000.0
         return InferenceResult(
@@ -240,6 +258,7 @@ class AdityaScanInferenceEngine:
             active_modalities=active_modalities if active_modalities else ["GOES-XRS"],
             latency_ms=round(latency_ms, 3),
             engine_type=self.engine_type,
+            epistemic_std=epistemic_std,
             feature_attributions=attributions,
         )
 

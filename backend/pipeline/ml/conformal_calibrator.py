@@ -13,8 +13,9 @@ Grounded in:
 from __future__ import annotations
 
 import math
+from collections import deque
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Deque, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -43,6 +44,7 @@ class MultiHorizonConformalCalibrator:
         self.default_alpha = default_alpha
         self.calibrated_quantiles: Dict[str, float] = {}
         self.empirical_coverages: Dict[str, float] = {}
+        self._online_windows: Dict[str, Deque[float]] = {h: deque(maxlen=400) for h in self.horizons}
 
     def fit_calibration_set(
         self,
@@ -84,8 +86,27 @@ class MultiHorizonConformalCalibrator:
             # Check empirical coverage on calibration set
             in_bounds = (y_t >= (y_p - q_val)) & (y_t <= (y_p + q_val))
             self.empirical_coverages[h] = round(float(np.mean(in_bounds)), 4)
+            self._online_windows[h].clear()
+            self._online_windows[h].extend(scores[-400:].tolist())
 
         return self.calibrated_quantiles
+
+    def update_online_residual(self, horizon: str, y_true: float, y_prob: float) -> float:
+        """
+        Adaptive online conformal calibration update when delayed GOES flare outcomes resolve.
+        Recomputes sliding-window finite-sample quantile to handle solar cycle distribution shift.
+        """
+        if horizon not in self._online_windows:
+            self._online_windows[horizon] = deque(maxlen=400)
+        residual = abs(float(y_true) - float(y_prob))
+        win = self._online_windows[horizon]
+        win.append(residual)
+        n = len(win)
+        if n >= 20:
+            q_lvl = min(1.0, math.ceil((n + 1) * (1.0 - self.default_alpha)) / n)
+            q_val = float(np.quantile(np.fromiter(win, dtype=np.float32), q_lvl, method="higher"))
+            self.calibrated_quantiles[horizon] = round(q_val, 4)
+        return self.calibrated_quantiles.get(horizon, 0.15)
 
     def predict_interval(
         self,
