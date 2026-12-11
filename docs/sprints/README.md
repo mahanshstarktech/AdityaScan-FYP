@@ -68,6 +68,7 @@ In high-reliability space and software engineering teams, tasks and user stories
 ### Sprint 4: ONNX Runtime Engine, In-Situ Plasma Vector Calibration & Sub-Second Streaming (30-11-2026 to 31-12-2026)
 * **User Stories:** `US-ML-04`, `US-PHY-04`, `US-FS-04`
 * [Week 17 (Nov 30 – Dec 04, 2026)](./week-17_2026-11-30.md): Trained & Exported Production ONNX Engine (`adityscan_fusion_v4.onnx`), Native ORT Inference Integration, ASPEX-SWIS 50-Ch Spectral Calibrator, and WebSocket Broadcast Manager (`PR #40, #41, #42`).
+* [Week 18 (Dec 07 – Dec 11, 2026)](./week-18_2026-12-07.md): Hybrid ONNX + Gradient-Boosted Physics Ensemble, Occlusion XAI Feature Attribution, Online Sliding-Window Conformal Recalibration, MAG GSE-to-GSM Coupling, and Explainability UI (`PR #43, #44, #45`).
 
 
 ---
