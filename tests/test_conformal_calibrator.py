@@ -71,3 +71,13 @@ def test_extreme_boundary_clamping():
     int_high = calibrator.predict_interval("5m", probability=0.95)
     assert int_high.p_low == 0.75
     assert int_high.p_high == 1.0
+
+
+def test_online_conformal_sliding_window_adaptation():
+    cal = MultiHorizonConformalCalibrator(horizons=["30m"], default_alpha=0.10)
+    rng = np.random.default_rng(7)
+    for _ in range(80):
+        prob = float(rng.uniform(0.1, 0.9))
+        y = 1.0 if rng.random() < prob else 0.0
+        q_updated = cal.update_online_residual("30m", y_true=y, y_prob=prob)
+    assert 0.0 < q_updated <= 1.0
