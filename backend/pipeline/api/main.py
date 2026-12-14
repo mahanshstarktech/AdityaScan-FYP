@@ -416,15 +416,54 @@ def _build_aditya_nowcast() -> dict:
     # ── CME risk ──────────────────────────────────────────────────────────────
     cme_risk = _estimate_cme_risk(cls, wind)
 
-    # ── Multi-horizon forecast (Calibrated via AdityaScanInferenceEngine) ─────
+    # ── Multi-horizon forecast (Calibrated ONNX + GBM Hybrid Ensemble) ───────
     p_24h = noaa_m + noaa_x
+    ai_engine_type = "heuristic_fallback"
+    epistemic_std = 0.0
+    feature_attributions = {}
     try:
         from pipeline.ml.async_inference_worker import get_inference_worker
-        from pipeline.ml.inference_engine import get_inference_engine
         import numpy as _np
-        slx_mock = _np.array([flux, state.solexs_z, 1.0], dtype=_np.float32) if state.solexs_available else None
-        hlx_mock = _np.array([120.0, 80.0], dtype=_np.float32) if (state.hel1os_available and state.helios_spike) else None
-        _inf_res = get_inference_engine().predict(solexs_features=slx_mock, helios_features=hlx_mock)
+
+        sxr_hist = _np.array(
+            [p.get("flux_1_8", flux) for p in state.goes_ring[-30:]], dtype=_np.float32
+        ) if state.goes_ring else None
+
+        slx_feat = _np.array([flux, state.solexs_z, 1.0], dtype=_np.float32) if state.solexs_available else _np.array([flux, z, 0.0], dtype=_np.float32)
+
+        if state.hel1os_available and state.helios_ring:
+            latest_h = state.helios_ring[-1]
+            hlx_feat = _np.array(
+                [latest_h.get("cdte_30_40", 20.0), latest_h.get("czt_40_60", 10.0)],
+                dtype=_np.float32,
+            )
+        else:
+            hlx_feat = None
+
+        mag_feat = (
+            _np.array(
+                [wind.bt, 1.0, wind.bx, wind.by, wind.bz, wind.clock_angle_deg, wind.cone_angle_deg, max(1.0, abs(wind.bz) * 1.4)],
+                dtype=_np.float32,
+            )
+            if wind else None
+        )
+        swis_feat = (wind.density, wind.speed, 85000.0) if wind else None
+
+        _inf_res = get_inference_worker().submit_telemetry_snapshot(
+            solexs_features=slx_feat,
+            helios_features=hlx_feat,
+            mag_features=mag_feat,
+            sxr_history=sxr_hist,
+            swis_features=swis_feat,
+        )
+        ai_engine_type = _inf_res.engine_type
+        epistemic_std = _inf_res.epistemic_std
+        feature_attributions = _inf_res.feature_attributions
+
+        # Blend operational physics probability with calibrated AI ONNX/Hybrid prediction
+        ai_p_now = _inf_res.flare_nowcast_prob * 100.0
+        flare_prob = max(0.0, min(99.0, 0.55 * ai_p_now + 0.45 * flare_prob))
+
         forecast = {
             "5min":  {"mean": round(_inf_res.multi_horizon_forecast["5m"].probability * 100.0, 1),
                        "lower": round(_inf_res.multi_horizon_forecast["5m"].confidence_interval[0] * 100.0, 1),
@@ -444,11 +483,11 @@ def _build_aditya_nowcast() -> dict:
         }
     except Exception:
         forecast = {
-            "5min":  {"mean": round(flare_prob * 0.85, 1), "lower": round(flare_prob * 0.85 - 12, 1), "upper": round(flare_prob * 0.85 + 12, 1)},
-            "10min": {"mean": round(flare_prob * 0.92, 1), "lower": round(flare_prob * 0.92 - 10, 1), "upper": round(flare_prob * 0.92 + 10, 1)},
-            "15min": {"mean": round(flare_prob, 1),        "lower": round(flare_prob - 13, 1),         "upper": round(flare_prob + 13, 1)},
-            "30min": {"mean": round(flare_prob * 0.88, 1), "lower": round(flare_prob * 0.88 - 15, 1),  "upper": round(flare_prob * 0.88 + 15, 1)},
-            "60min": {"mean": round(p_24h * 0.8, 1),       "lower": round(p_24h * 0.8 - 18, 1),        "upper": round(p_24h * 0.8 + 18, 1)},
+            "5min":  {"mean": round(flare_prob * 0.85, 1), "lower": max(0.0, round(flare_prob * 0.85 - 12, 1)), "upper": round(flare_prob * 0.85 + 12, 1)},
+            "10min": {"mean": round(flare_prob * 0.92, 1), "lower": max(0.0, round(flare_prob * 0.92 - 10, 1)), "upper": round(flare_prob * 0.92 + 10, 1)},
+            "15min": {"mean": round(flare_prob, 1),        "lower": max(0.0, round(flare_prob - 13, 1)),         "upper": round(flare_prob + 13, 1)},
+            "30min": {"mean": round(flare_prob * 0.88, 1), "lower": max(0.0, round(flare_prob * 0.88 - 15, 1)),  "upper": round(flare_prob * 0.88 + 15, 1)},
+            "60min": {"mean": round(p_24h * 0.8, 1),       "lower": max(0.0, round(p_24h * 0.8 - 18, 1)),        "upper": round(p_24h * 0.8 + 18, 1)},
         }
     for h in forecast.values():
         h["mean"]  = max(0, min(99, h["mean"]))
@@ -469,6 +508,9 @@ def _build_aditya_nowcast() -> dict:
         "cme_risk":               round(cme_risk, 1),
         "active_modalities":      active_modalities,
         "forecast":               forecast,
+        "ai_engine":              ai_engine_type,
+        "epistemic_std":          epistemic_std,
+        "feature_attributions":   feature_attributions,
         "noaa_published": {
             "m_class_pct":  noaa_m,
             "x_class_pct":  noaa_x,
@@ -1266,6 +1308,31 @@ async def get_pipeline_status():
         },
         "model_loaded": True,
         "onnx_available": True,
+    }
+
+
+@app.get("/api/ai/diagnostics")
+async def get_ai_diagnostics():
+    """
+    Returns real-time ONNX Hybrid Ensemble diagnostics, Platt temperature scaling,
+    conformal prediction quantile margins, epistemic drift flag, and XAI attributions.
+    """
+    from pipeline.ml.async_inference_worker import get_inference_worker
+
+    worker = get_inference_worker()
+    latest = worker.get_latest_inference()
+    return {
+        "engine_type": latest.engine_type,
+        "temperature_scaling": worker.engine.temperature,
+        "conformal_alpha": worker.engine.conformal_alpha,
+        "conformal_margins": worker.engine._conformal_margins,
+        "epistemic_std": latest.epistemic_std,
+        "drift_alert_active": worker.drift_alert_active,
+        "latency_ms": latest.latency_ms,
+        "active_modalities": latest.active_modalities,
+        "flare_nowcast_prob": latest.flare_nowcast_prob,
+        "goes_class_distribution": latest.goes_class_distribution,
+        "feature_attributions": latest.feature_attributions,
     }
 
 
