@@ -131,3 +131,35 @@ class TelemetryQCFilter:
 
         self._prev_sxr_flux = flux_wm2
         return QCPacketResult(True, QC_FLAG_CLEAN, sanitized_value=flux_wm2)
+
+    def validate_joint_mhd_consistency(
+        self,
+        bx: float,
+        by: float,
+        bz: float,
+        density_cm3: float,
+        bulk_speed_kms: float,
+        proton_temp_k: float,
+    ) -> QCPacketResult:
+        """
+        Joint MAG + ASPEX-SWIS cross-instrument consistency check verifying both
+        streams fall inside physical MHD envelopes and produce realistic plasma beta.
+        """
+        mag_res = self.validate_mag_vector(bx, by, bz)
+        if not mag_res.is_valid:
+            return mag_res
+
+        swis_res = self.validate_solar_wind_plasma(density_cm3, bulk_speed_kms, proton_temp_k)
+        if not swis_res.is_valid:
+            return swis_res
+
+        from pipeline.physics.plasma_beta_calculator import PlasmaBetaCalculator
+        b_tot = float(mag_res.sanitized_value or math.sqrt(bx ** 2 + by ** 2 + bz ** 2))
+        mhd = PlasmaBetaCalculator().compute(0.0, density_cm3, bulk_speed_kms, proton_temp_k, b_tot)
+        if mhd is None or mhd.plasma_beta > 80.0:
+            return QCPacketResult(
+                False,
+                QC_FLAG_OUT_OF_BOUNDS,
+                f"Unphysical joint plasma beta={mhd.plasma_beta if mhd else 'None'}",
+            )
+        return QCPacketResult(True, QC_FLAG_CLEAN, sanitized_value=mhd.plasma_beta)
