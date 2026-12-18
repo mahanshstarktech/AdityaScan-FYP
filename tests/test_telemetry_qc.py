@@ -74,3 +74,16 @@ def test_sxr_flux_spikes_and_occultation():
     res_eclipse = qc.validate_sxr_flux(1.0e-6, is_eclipse_flag=True)
     assert res_eclipse.is_valid is False
     assert res_eclipse.qc_flag == QC_FLAG_OCCULTATION
+
+
+def test_joint_mhd_consistency_check():
+    qc = TelemetryQCFilter()
+    # Nominal 1 AU coupled MAG + SWIS state
+    res_ok = qc.validate_joint_mhd_consistency(2.0, -3.0, 4.0, density_cm3=6.0, bulk_speed_kms=420.0, proton_temp_k=1e5)
+    assert res_ok.is_valid is True
+    assert res_ok.sanitized_value is not None
+
+    # Corrupt huge density + tiny |B| -> unphysical plasma beta > 80
+    res_bad = qc.validate_joint_mhd_consistency(0.1, 0.0, 0.0, density_cm3=250.0, bulk_speed_kms=420.0, proton_temp_k=2e6)
+    assert res_bad.is_valid is False
+    assert res_bad.qc_flag == QC_FLAG_OUT_OF_BOUNDS
