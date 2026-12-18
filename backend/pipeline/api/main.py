@@ -701,9 +701,14 @@ async def _pradan_poller() -> None:
         await asyncio.sleep(PRADAN_POLL_INTERVAL_S)
 
 
+from pipeline.api.ws_manager import WebSocketBroadcastManager
+
+ws_manager = WebSocketBroadcastManager(send_timeout_sec=1.5)
+
+
 async def _ws_broadcast() -> None:
-    """Push current state to all connected WebSocket clients."""
-    if not state.active_websockets or not state.nowcast_result:
+    """Push current state and AI telemetry to all connected WebSocket clients."""
+    if (ws_manager.client_count == 0 and not state.active_websockets) or not state.nowcast_result:
         return
 
     if not state.latest or not state.latest.goes:
@@ -746,19 +751,24 @@ async def _ws_broadcast() -> None:
         "suit_extent": round(state.suit_extent, 1),
         "suit_location": state.suit_location,
         "suit_trigger_reason": state.suit_trigger_reason,
+        "ai_engine": state.nowcast_result.get("ai_engine", "onnx_hybrid_ensemble"),
+        "feature_attributions": state.nowcast_result.get("feature_attributions", {}),
         "satellite": g.satellite,
     }
 
-    msg = json.dumps(payload)
-    dead = []
-    for ws in state.active_websockets:
-        try:
-            await ws.send_text(msg)
-        except Exception:
-            dead.append(ws)
-    for d in dead:
-        if d in state.active_websockets:
-            state.active_websockets.remove(d)
+    if ws_manager.client_count > 0:
+        await ws_manager.broadcast_json(payload)
+    if state.active_websockets:
+        msg = json.dumps(payload)
+        dead = []
+        for ws in list(state.active_websockets):
+            try:
+                await ws.send_text(msg)
+            except Exception:
+                dead.append(ws)
+        for d in dead:
+            if d in state.active_websockets:
+                state.active_websockets.remove(d)
 
 
 # ── App lifespan ──────────────────────────────────────────────────────────────
@@ -1069,12 +1079,10 @@ async def get_helios(minutes: int = 30):
 
 @app.websocket("/ws/live")
 async def websocket_endpoint(websocket: WebSocket):
-    """Real-time dashboard push via WebSocket. Sends live NOAA data on connect + each poll."""
-    await websocket.accept()
-    state.active_websockets.append(websocket)
-    logger.info("WS client connected. Total: %d", len(state.active_websockets))
+    """Real-time dashboard push via WebSocketBroadcastManager."""
+    await ws_manager.connect(websocket)
+    logger.info("WS client connected. Total: %d", ws_manager.client_count)
 
-    # Send current state immediately on connect
     if state.nowcast_result:
         await _ws_broadcast()
 
@@ -1086,9 +1094,8 @@ async def websocket_endpoint(websocket: WebSocket):
     except (WebSocketDisconnect, asyncio.TimeoutError):
         pass
     finally:
-        if websocket in state.active_websockets:
-            state.active_websockets.remove(websocket)
-        logger.info("WS client disconnected. Remaining: %d", len(state.active_websockets))
+        ws_manager.disconnect(websocket)
+        logger.info("WS client disconnected. Remaining: %d", ws_manager.client_count)
 
 
 # ── Health ────────────────────────────────────────────────────────────────────
